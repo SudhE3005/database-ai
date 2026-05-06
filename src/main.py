@@ -61,7 +61,7 @@ def main():
     tools = create_db_tools(db)
     
     # 4. Initialize LLM (Ollama)
-    model_name = os.getenv("MODEL_NAME", "llama3.1")
+    model_name = os.getenv("MODEL_NAME", "gemma4")
     logger.info(f"Connecting to Ollama model: {model_name}")
     
     llm = ChatOllama(

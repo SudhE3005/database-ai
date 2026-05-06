@@ -29,7 +29,7 @@ pip install -r requirements.txt
 
 ### 2. Pull Ollama Model
 ```bash
-ollama pull llama3.1  # Recommended for reasoning
+ollama pull gemma4  # Recommended for reasoning
 ```
 
 ### 3. (Optional) Initialize Sample Data

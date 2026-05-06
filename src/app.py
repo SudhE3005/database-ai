@@ -202,7 +202,7 @@ with st.sidebar:
                 st.warning("Please enter a name.")
 
     st.divider()
-    model_name = st.selectbox("Ollama Model", ["gemma4", "llama3.1", "llama3.2", "qwen2.5-coder"], index=0)
+    model_name = st.selectbox("Ollama Model", ["gemma4", "qwen2.5-coder"], index=0)
 
 # --- Logic: Initialize Agent ---
 if "show_map" not in st.session_state:
@@ -277,10 +277,10 @@ if "wiki" in st.session_state:
 
     if st.session_state.show_map:
         with st.container(border=True):
-            tab1, tab2 = st.tabs(["📊 Interactive Diagram", "📝 Detailed Wiki"])
+            tab1, tab2, tab3 = st.tabs(["📊 Interactive Diagram", "📝 Detailed Wiki", "📈 Storage & Indexes"])
             
             with tab1:
-                # Extract Cytoscape JSON block from the wiki string
+                # ... (Existing Cytoscape logic)
                 wiki_text = st.session_state.wiki
                 if "### CYTOSCAPE_DATA" in wiki_text:
                     try:
@@ -294,6 +294,24 @@ if "wiki" in st.session_state:
             
             with tab2:
                 st.markdown(st.session_state.wiki)
+
+            with tab3:
+                st.subheader("Database Index Metrics")
+                try:
+                    # We use the db instance from the agent's tools to fetch fresh data
+                    # Extract the database object from the closure if possible, or use the last connected one
+                    # For simplicity in the UI, we'll iterate through tables and show their indexes
+                    tables = st.session_state.agent.tools[0].func() # list_tables tool
+                    if "Tables in database:" in tables:
+                        table_names = tables.split(": ")[1].split(", ")
+                        for t in table_names:
+                            with st.expander(f"Table: {t}"):
+                                # Call the get_index_metrics tool directly for the UI
+                                # The tool is at index 4 in the list [list_tables, get_schema, execute_query, get_relationships, get_index_metrics, search_tables]
+                                metrics = st.session_state.agent.tools[4].func(t)
+                                st.code(metrics, language="markdown")
+                except Exception as e:
+                    st.error(f"Could not load index metrics: {str(e)}")
         st.divider()
 
 # --- Main UI: Chatbot ---

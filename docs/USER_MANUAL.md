@@ -76,4 +76,4 @@ To prevent accidental data loss or unauthorized changes, the agent is programmat
 
 -   **"Connection Failed":** Verify your database is accessible from your host and that the port is correct.
 -   **"Mermaid Syntax Error":** This usually happens with very complex table names. Try re-initializing the wiki; the system includes aggressive sanitization to fix this.
--   **"Ollama Connection Error":** Ensure the Ollama service is running and you have pulled the model (`ollama pull llama3.1`).
+-   **"Ollama Connection Error":** Ensure the Ollama service is running and you have pulled the model (`ollama pull gemma4`).
