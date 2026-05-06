@@ -53,7 +53,7 @@ def main():
     
     # 2. Setup Memory (Wiki)
     logger.info("Initializing Wiki...")
-    wiki_manager = WikiManager(db)
+    wiki_manager = WikiManager(db, wiki_path="data/wiki/db_wiki.md")
     wiki_context = wiki_manager.generate_wiki()
     
     # 3. Setup Tools

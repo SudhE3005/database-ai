@@ -141,10 +141,11 @@ if connect_btn:
                 db = SQLiteDatabase(db_path)
             
             st.write("Generating Database Wiki & ER Diagram...")
+            # Generate Wiki
             logger.info("Generating Wiki for connected database...")
-            wiki_manager = WikiManager(db)
+            wiki_manager = WikiManager(db, wiki_path="data/wiki/db_wiki.md")
             wiki_context = wiki_manager.generate_wiki()
-            
+
             st.write("Setting up Agent tools...")
             logger.info("Initializing DB tools...")
             tools = create_db_tools(db)

@@ -1,77 +1,79 @@
-# User Manual: Connecting Your Database
+# User Manual: Credit Database AI
 
-This guide explains how to connect your database to the Credit Database AI using both the Web Interface and the CLI.
-
-## 🗄️ Supported Databases
-- **MySQL** (via `pymysql`)
-- **PostgreSQL** (via `psycopg2`)
-- **SQLite** (Local file-based)
+This manual provides a comprehensive guide on how to connect your data, interact with the AI agent, and utilize the advanced discovery and visualization features.
 
 ---
 
-## 🌐 1. Using the Streamlit Web Interface (Recommended)
+## 🗄️ 1. Connecting Your Database
 
-The Web Interface provides the most intuitive way to manage connections and visualize the Database Wiki.
+The application supports **MySQL**, **PostgreSQL**, and **SQLite**. You can manage connections via the Sidebar.
 
-### Steps to Connect:
-1.  **Launch the App:** Run `streamlit run src/app.py` in your terminal.
-2.  **Open Sidebar:** Navigate to the "Database Connection" section on the left.
-3.  **Select Connection:**
-    *   Choose **"New Connection"** to enter details manually.
-    *   Or, select a **Saved Connection** from the dropdown to auto-fill your credentials.
-4.  **Enter Credentials:**
-    *   **Host:** The IP address or hostname (e.g., `127.0.0.1`).
-    *   **Port:** The database port (e.g., `10001` for your specific MySQL setup, or `3306` default).
-    *   **Username:** Your database user (e.g., `adaptive_3nbwmuz8`).
-    *   **Password:** Your database password.
-    *   **Database Name:** The specific database schema you want the AI to index (e.g., `mysql`).
-5.  **Initialize:** Click **"Connect & Initialize Wiki"**.
-6.  **Save for Future Use:** Once connected successfully, a **"Save This Connection"** section will appear in the sidebar. Enter a custom name and click "Save" to remember these details securely.
+### First-Time Connection
+1.  **Select DB Type:** Choose your database engine.
+2.  **Enter Credentials:** 
+    *   **Host/Port:** Default ports are provided (3306 for MySQL, 5432 for Postgres).
+    *   **User/Password:** Your database credentials.
+    *   **Database Name:** The specific schema you want to query.
+3.  **Connect & Initialize:** Click the button to start the discovery process. 
+    *   *Note: This will scan your tables to build a "Wiki" and a visual "ER Diagram".*
 
-### Visualizing Your Database:
-Once connected, scroll down to the **"View Database Structure"** section:
-- **📊 ER Diagram:** View a visual map of your tables, columns, and their relationships. Use the zoom/scroll features to navigate complex schemas.
-- **📝 Detailed Wiki:** Read the full text-based technical documentation of every table and constraint.
+### Managing Saved Connections
+Once a connection is successful, you can save it:
+-   Enter a custom name in the **"Save This Connection"** field.
+-   In future sessions, use the **"Select Saved Connection"** dropdown to instantly auto-fill all credentials.
+-   **Security:** Saved connections are stored locally in `connections.json` and are ignored by Git.
 
 ---
 
-## 💻 2. Using the CLI
+## 🧠 2. Interacting with the AI Agent
 
-For developers or automated environments, you can configure the connection via environment variables.
+### The Reasoning Loop
+When you ask a question, the agent follows a multi-step process visible in the **"Agent Reasoning & Tool Calls"** expander:
+1.  **THINK:** The agent analyzes your request and plans which tables to check.
+2.  **DISCOVER:** It uses tools like `search_tables` if it can't find an exact match for your terms.
+3.  **EXECUTE:** It generates and runs a SQL query.
+4.  **SELF-CORRECT:** If the query fails (e.g., due to a syntax error), the agent reads the error message and retries with a fix automatically.
 
-### Environment Setup:
-Create or update your `.env` file in the project root with the following variables:
-
-```bash
-# Example MySQL Configuration
-DB_TYPE=mysql
-DB_HOST=127.0.0.1
-DB_PORT=10001
-DB_USER=adaptive_3nbwmuz8
-DB_PASSWORD='your_password_here'
-DB_NAME=mysql
-
-# LLM Configuration
-MODEL_NAME=gemma4
-```
-
-### Running the CLI:
-After setting the environment variables, run:
-```bash
-python3 src/main.py
-```
+### Prompting Tips
+-   **Be Specific:** Instead of "Show data," try "Show the top 5 transactions from yesterday."
+-   **Relational Questions:** Ask about connections, e.g., "Which tables reference the `business_entity` table?"
+-   **Schema Discovery:** Ask "What information is available in the `customer` table?"
 
 ---
 
-## ⚠️ Important Considerations
+## 📊 3. Visualization & Documentation
 
-### Security & Privacy
-- **Local Storage:** Saved connections are stored in `connections.json` in the project root.
-- **Git Protection:** The `connections.json` file is automatically ignored by Git to prevent accidental leaks of your database passwords.
-- **Masked Logs:** System logs (`app.log`) always mask your passwords.
+Scroll down to the **"View Database Structure"** expander to see how the AI understands your data.
 
-### One Database at a Time
-The agent connects to **one specific database schema** at a time. To query a different database on the same host, simply update the `Database Name` and re-initialize.
+### ER Diagram Tab
+-   Displays an interactive Mermaid.js diagram.
+-   Shows tables as boxes with their column types.
+-   Draws lines representing Foreign Key relationships.
+-   *Tip: Large diagrams are rendered with a Left-to-Right layout for better clarity.*
 
-### Permissions
-Ensure your database user has `SELECT` permissions on your tables and the `information_schema` (required for relationship discovery).
+### Detailed Wiki Tab
+-   A Markdown-formatted technical document of your entire schema.
+-   Includes column constraints, data types, and explicit Foreign Key definitions.
+-   Stored locally in `data/wiki/db_wiki.md`.
+
+---
+
+## 🛡️ 4. Security & Safety
+
+### Safety Guardrails
+To prevent accidental data loss or unauthorized changes, the agent is programmatically blocked from executing destructive SQL commands.
+-   **Forbidden Keywords:** `DROP`, `DELETE`, `TRUNCATE`, `UPDATE`, `INSERT`, `ALTER`, etc.
+-   The system will only allow `SELECT` queries.
+
+### Logging & Debugging
+-   All activity (including the exact SQL generated) is logged to `app.log`.
+-   If the agent is behaving unexpectedly, check `app.log` to see the internal tool outputs and reasoning.
+-   **Password Protection:** Database passwords are automatically masked in all logs.
+
+---
+
+## ❓ Troubleshooting
+
+-   **"Connection Failed":** Verify your database is accessible from your host and that the port is correct.
+-   **"Mermaid Syntax Error":** This usually happens with very complex table names. Try re-initializing the wiki; the system includes aggressive sanitization to fix this.
+-   **"Ollama Connection Error":** Ensure the Ollama service is running and you have pulled the model (`ollama pull llama3.1`).

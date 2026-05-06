@@ -5,6 +5,7 @@ __pycache__/
 .venv
 venv/
 connections.json
+data/
 build/
 dist/
 *.egg-info/

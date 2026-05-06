@@ -8,7 +8,7 @@ class WikiManager:
     This serves as a long-term memory for the database structure.
     """
     
-    def __init__(self, db: BaseDatabase, wiki_path: str = "docs/db_wiki.md"):
+    def __init__(self, db: BaseDatabase, wiki_path: str = "data/wiki/db_wiki.md"):
         self.db = db
         self.wiki_path = wiki_path
         logger.info(f"WikiManager initialized with path: {self.wiki_path}")
