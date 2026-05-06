@@ -47,6 +47,23 @@ class SQLiteDatabase(BaseDatabase):
         except Exception as e:
             logger.error(f"Error getting schema for table {table_name}: {str(e)}")
             raise
+
+    def get_index_info(self, table_name: str) -> List[Dict[str, Any]]:
+        logger.debug(f"Fetching index info for table: {table_name}")
+        try:
+            indexes = self.inspector.get_indexes(table_name)
+            index_info = []
+            for idx in indexes:
+                index_info.append({
+                    "name": idx['name'],
+                    "columns": idx['column_names'],
+                    "unique": idx['unique'],
+                    "size": "N/A (SQLite size requires dbstat)"
+                })
+            return index_info
+        except Exception as e:
+            logger.error(f"Error getting index info for {table_name}: {str(e)}")
+            raise
         
     def execute_query(self, query: str) -> List[Dict[str, Any]]:
         logger.info(f"Executing SQLite query: {query}")

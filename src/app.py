@@ -17,43 +17,106 @@ from src.utils.logger import logger
 from src.utils.connection_manager import save_connection, load_connections, delete_connection
 import streamlit.components.v1 as components
 
-def render_mermaid(mermaid_code):
-    """Renders Mermaid.js diagram in Streamlit with increased text limits and updated components."""
-    # Add layout directive if not present
-    if "direction LR" not in mermaid_code:
-        mermaid_code = mermaid_code.replace("erDiagram", "erDiagram\n    direction LR")
-        
+def render_cytoscape(elements_json):
+    """Renders interactive Cytoscape.js diagram in Streamlit with zoom and highlighting."""
     html_code = f"""
-    <div class="mermaid" style="width: 100%; height: 100%;">
-        {mermaid_code}
-    </div>
-    <script type="module">
-        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
-        mermaid.initialize({{ 
-            startOnLoad: true,
-            theme: 'dark',
-            themeVariables: {{
-                'primaryColor': '#BB86FC',
-                'primaryTextColor': '#fff',
-                'primaryBorderColor': '#7C4DFF',
-                'lineColor': '#F8F8F2',
-                'secondaryColor': '#03DAC6',
-                'tertiaryColor': '#3700B3',
-                'mainBkg': '#121212',
-                'nodeBorder': '#fff',
-                'clusterBkg': '#1e1e1e',
-                'titleColor': '#fff',
-                'attributeColor': '#fff'
-            }},
-            maxTextSize: 1000000,
-            securityLevel: 'loose',
-            er: {{ useMaxWidth: false }}
+    <div id="cy" style="width: 100%; height: 600px; background-color: #0e1117; border: 1px solid #31333f; border-radius: 8px;"></div>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.26.0/cytoscape.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {{
+            const cy = cytoscape({{
+                container: document.getElementById('cy'),
+                elements: {elements_json},
+                style: [
+                    {{
+                        selector: 'node',
+                        style: {{
+                            'label': 'data(label)',
+                            'color': '#ffffff',
+                            'background-color': '#00d4ff',
+                            'text-valign': 'center',
+                            'text-halign': 'center',
+                            'font-size': '12px',
+                            'width': 'wrap-padd',
+                            'padding': '15px',
+                            'height': 'wrap-padd',
+                            'shape': 'round-rectangle',
+                            'border-width': 2,
+                            'border-color': '#ffffff',
+                            'text-wrap': 'wrap',
+                            'text-max-width': '180px'
+                        }}
+                    }},
+                    {{
+                        selector: 'edge',
+                        style: {{
+                            'width': 2,
+                            'line-color': '#4a4e69',
+                            'target-arrow-color': '#4a4e69',
+                            'target-arrow-shape': 'triangle',
+                            'curve-style': 'bezier',
+                            'label': 'data(label)',
+                            'font-size': '10px',
+                            'color': '#888',
+                            'text-rotation': 'autorotate'
+                        }}
+                    }},
+                    {{
+                        selector: '.highlighted',
+                        style: {{
+                            'background-color': '#ff007c',
+                            'line-color': '#ff007c',
+                            'target-arrow-color': '#ff007c',
+                            'border-color': '#ffffff',
+                            'color': '#ffffff',
+                            'font-weight': 'bold',
+                            'opacity': 1,
+                            'z-index': 999
+                        }}
+                    }},
+                    {{
+                        selector: '.faded',
+                        style: {{
+                            'opacity': 0.15,
+                            'text-opacity': 0.05
+                        }}
+                    }}
+                ],
+                layout: {{
+                    name: 'cose',
+                    animate: true,
+                    nodeRepulsion: 1000000,
+                    idealEdgeLength: 200,
+                    nodeOverlap: 50,
+                    refresh: 20,
+                    fit: true,
+                    padding: 40,
+                    nodeDimensionsIncludeLabels: true
+                }}
+            }});
+
+            // Interactivity: Click to highlight neighbors
+            cy.on('tap', 'node', function(e) {{
+                const node = e.target;
+                const neighborhood = node.neighborhood().add(node);
+
+                cy.elements().addClass('faded').removeClass('highlighted');
+                neighborhood.removeClass('faded').addClass('highlighted');
+            }});
+
+            cy.on('tap', function(e) {{
+                if (e.target === cy) {{
+                    cy.elements().removeClass('faded').removeClass('highlighted');
+                }}
+            }});
         }});
     </script>
     """
-    # Using st.components.v1.html is the standard for custom scripts.
-    # If your environment specifically asks for st.iframe, we ensure the content is wrapped correctly.
-    components.html(html_code, height=800, scrolling=True)
+    components.html(html_code, height=650, scrolling=False)
+
+def render_mermaid(mermaid_code):
+    # This is now a fallback if needed, but we'll use Cytoscape
+    pass
 
 st.set_page_config(page_title="Credit Database AI", layout="wide")
 logger.info("--- Starting Credit Database AI Streamlit App ---")
@@ -102,22 +165,39 @@ with st.sidebar:
         connect_btn = st.button("Connect & Initialize Wiki")
 
     # Save connection section (only visible after a successful connection)
-    if "last_connected_params" in st.session_state:
+    if st.session_state.get("last_connected_params"):
         st.divider()
         st.subheader("💾 Save This Connection")
-        new_conn_name = st.text_input("Connection Name (e.g., 'Production DB')")
-        if st.button("Save for Future Use"):
-            logger.info(f"Save button clicked for connection name: {new_conn_name}")
+        new_conn_name = st.text_input("Connection Name", placeholder="e.g., 'Production DB'")
+        
+        # We use a key for the button to make its state more stable in Streamlit
+        if st.button("Save for Future Use", key="save_conn_btn"):
+            # IMMEDIATE LOGGING to confirm the click reached the code
+            logger.info(f"UI: Save Connection Button Clicked. Name input: '{new_conn_name}'")
+            
             if new_conn_name:
                 p = st.session_state.last_connected_params
-                logger.info(f"Saving params for {new_conn_name}: Type={p['type']}, Host={p['host']}, DB={p['name']}")
-                success = save_connection(new_conn_name, p['type'], p['host'], p['port'], p['user'], p['pass'], p['name'])
+                logger.info(f"UI: Triggering save_connection for '{new_conn_name}'")
+                
+                success = save_connection(
+                    new_conn_name, 
+                    p['type'], 
+                    p['host'], 
+                    p['port'], 
+                    p['user'], 
+                    p['pass'], 
+                    p['name']
+                )
+                
                 if success:
+                    logger.info(f"UI: Save successful for '{new_conn_name}'. Rerunning app.")
                     st.success(f"Connection '{new_conn_name}' saved!")
-                    logger.info(f"Connection '{new_conn_name}' successfully saved and confirmed to UI.")
+                    # Clear the params so the box disappears after saving
+                    del st.session_state.last_connected_params
                     st.rerun()
                 else:
-                    st.error("Failed to save connection. Check app.log for details.")
+                    logger.error("UI: save_connection returned False.")
+                    st.error("Failed to save connection. Check app.log.")
             else:
                 st.warning("Please enter a name.")
 
@@ -125,6 +205,9 @@ with st.sidebar:
     model_name = st.selectbox("Ollama Model", ["gemma4", "llama3.1", "llama3.2", "qwen2.5-coder"], index=0)
 
 # --- Logic: Initialize Agent ---
+if "show_map" not in st.session_state:
+    st.session_state.show_map = False
+
 if connect_btn:
     try:
         status = st.status("Initializing Database AI...")
@@ -159,6 +242,7 @@ if connect_btn:
             st.session_state.agent = DatabaseAgent(llm, tools, wiki_context=wiki_context)
             st.session_state.wiki = wiki_context
             st.session_state.messages = []
+            st.session_state.show_map = True # Show map automatically on first connect
             
             # Store parameters for potential saving
             st.session_state.last_connected_params = {
@@ -176,6 +260,41 @@ if connect_btn:
     except Exception as e:
         logger.error(f"Connection or Initialization failed: {str(e)}")
         st.error(f"Initialization failed: {str(e)}")
+
+# --- Schema Overlay (Toggleable) ---
+if "wiki" in st.session_state:
+    col1, col2 = st.columns([0.8, 0.2])
+    with col1:
+        if st.session_state.show_map:
+            st.subheader("📊 Database Schema & Wiki")
+        else:
+            st.info("💡 Database initialized. Use the toggle to view the schema.")
+    with col2:
+        if st.button("🗺️ Toggle Map", use_container_width=True):
+            st.session_state.show_map = not st.session_state.show_map
+            logger.info(f"UI: Schema Map toggled {'ON' if st.session_state.show_map else 'OFF'}")
+            st.rerun()
+
+    if st.session_state.show_map:
+        with st.container(border=True):
+            tab1, tab2 = st.tabs(["📊 Interactive Diagram", "📝 Detailed Wiki"])
+            
+            with tab1:
+                # Extract Cytoscape JSON block from the wiki string
+                wiki_text = st.session_state.wiki
+                if "### CYTOSCAPE_DATA" in wiki_text:
+                    try:
+                        cy_json = wiki_text.split("```json")[1].split("```")[0].strip()
+                        st.info("💡 Click a table to highlight its connections. Scroll to Zoom, Drag to Pan.")
+                        render_cytoscape(cy_json)
+                    except Exception as e:
+                        st.error(f"Error rendering diagram: {str(e)}")
+                else:
+                    st.info("No interactive diagram data available. Please re-initialize the wiki.")
+            
+            with tab2:
+                st.markdown(st.session_state.wiki)
+        st.divider()
 
 # --- Main UI: Chatbot ---
 if "agent" in st.session_state:
@@ -241,20 +360,3 @@ if "agent" in st.session_state:
                 st.error(f"Error: {str(e)}")
 else:
     st.info("Please enter your database credentials in the sidebar to begin.")
-
-# --- Wiki Explorer (Optional) ---
-if "wiki" in st.session_state:
-    with st.expander("View Database Structure (ER Diagram & Wiki)"):
-        tab1, tab2 = st.tabs(["📊 ER Diagram", "📝 Detailed Wiki"])
-        
-        with tab1:
-            # Extract Mermaid block from the wiki string
-            wiki_text = st.session_state.wiki
-            if "```mermaid" in wiki_text:
-                mermaid_code = wiki_text.split("```mermaid")[1].split("```")[0].strip()
-                render_mermaid(mermaid_code)
-            else:
-                st.info("No ER diagram data available for this database.")
-        
-        with tab2:
-            st.markdown(st.session_state.wiki)

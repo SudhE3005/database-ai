@@ -10,10 +10,14 @@ def create_db_tools(db: BaseDatabase):
     
     @tool
     def list_tables() -> str:
-        """Get a list of all tables in the database."""
+        """Get a list of all tables in the database. Use this ONLY if you have no idea what tables exist."""
         logger.info("Tool called: list_tables")
         try:
             tables = db.list_tables()
+            if len(tables) > 20:
+                # Truncate and suggest search_tables to avoid overwhelming the LLM
+                summary = ", ".join(tables[:20])
+                return f"Total tables: {len(tables)}. First 20: {summary}... \nTIP: The list is long. Please use 'search_tables' with a keyword to find specific tables."
             return f"Tables in database: {', '.join(tables)}"
         except Exception as e:
             logger.error(f"Error in list_tables tool: {str(e)}")
@@ -33,12 +37,12 @@ def create_db_tools(db: BaseDatabase):
             return f"Error getting schema for {table_name}: {str(e)}"
             
     @tool
-    def find_referencing_tables(table_name: str) -> str:
+    def get_relationships(table_name: str) -> str:
         """
-        Find all tables in the database that have a foreign key pointing TO the specified table.
-        Use this when someone asks 'what tables reference X' or 'what are the children of X'.
+        Find all tables that have a foreign key relationship with the specified table.
+        Use this when asked about 'references', 'foreign keys', or 'connections' to a table.
         """
-        logger.info(f"Tool called: find_referencing_tables for table: {table_name}")
+        logger.info(f"Tool called: get_relationships for table: {table_name}")
         try:
             all_tables = db.list_tables()
             referencing_tables = []
@@ -46,16 +50,13 @@ def create_db_tools(db: BaseDatabase):
                 schema = db.get_table_schema(t)
                 if f"REFERENCES {table_name}" in schema:
                     referencing_tables.append(t)
-            
+
             if not referencing_tables:
-                logger.info(f"No tables found referencing {table_name}")
-                return f"No tables found that explicitly reference '{table_name}' via foreign keys."
-            
-            logger.info(f"Found {len(referencing_tables)} tables referencing {table_name}")
+                return f"No tables found that explicitly reference '{table_name}'."
             return f"The following tables reference '{table_name}': {', '.join(referencing_tables)}"
         except Exception as e:
-            logger.error(f"Error in find_referencing_tables tool for {table_name}: {str(e)}")
-            return f"Error finding referencing tables: {str(e)}"
+            logger.error(f"Error in get_relationships tool: {str(e)}")
+            return f"Error finding relationships: {str(e)}"
 
     @tool
     def execute_query(query: str) -> str:
@@ -84,6 +85,29 @@ def create_db_tools(db: BaseDatabase):
         except Exception as e:
             logger.error(f"Error in execute_query tool: {str(e)}")
             return f"Error executing query: {str(e)}. Please check your SQL syntax and table/column names, then try again with a corrected query."
+
+    @tool
+    def get_index_metrics(table_name: str) -> str:
+        """
+        Fetch information about indexes and their storage size for a specific table.
+        Use this when asked about database performance, indexing, or storage consumption.
+        """
+        logger.info(f"Tool called: get_index_metrics for table: {table_name}")
+        try:
+            indexes = db.get_index_info(table_name)
+            if not indexes:
+                return f"No indexes found for table '{table_name}'."
+            
+            summary = [f"Index Metrics for '{table_name}':"]
+            for idx in indexes:
+                unique_str = " (Unique)" if idx.get('unique') else ""
+                size_str = f" [Size: {idx['size']}]" if idx.get('size') else ""
+                summary.append(f"- {idx['name']}{unique_str}: Columns: {idx['columns']}{size_str}")
+            
+            return "\n".join(summary)
+        except Exception as e:
+            logger.error(f"Error in get_index_metrics tool for {table_name}: {str(e)}")
+            return f"Error fetching index metrics: {str(e)}"
             
     @tool
     def search_tables(keyword: str) -> str:
@@ -102,4 +126,4 @@ def create_db_tools(db: BaseDatabase):
             logger.error(f"Error in search_tables tool: {str(e)}")
             return f"Error searching tables: {str(e)}"
 
-    return [list_tables, get_schema, execute_query, find_referencing_tables, search_tables]
+    return [list_tables, get_schema, execute_query, get_relationships, get_index_metrics, search_tables]

@@ -56,6 +56,32 @@ class PostgresDatabase(BaseDatabase):
         except Exception as e:
             logger.error(f"Error getting schema for table {table_name}: {str(e)}")
             raise
+
+    def get_index_info(self, table_name: str) -> List[Dict[str, Any]]:
+        logger.debug(f"Fetching index info for table: {table_name}")
+        query = text("""
+            SELECT
+                i.relname AS name,
+                ix.indisunique AS unique,
+                ARRAY_TO_STRING(ARRAY_AGG(a.attname), ', ') AS columns,
+                pg_size_pretty(pg_relation_size(i.oid)) AS size
+            FROM
+                pg_class t
+                JOIN pg_index ix ON t.oid = ix.indrelid
+                JOIN pg_class i ON i.oid = ix.indexrelid
+                JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
+            WHERE
+                t.relname = :table_name
+            GROUP BY
+                i.relname, ix.indisunique, i.oid
+        """)
+        try:
+            with self.engine.connect() as connection:
+                result = connection.execute(query, {"table_name": table_name})
+                return [dict(row._mapping) for row in result]
+        except Exception as e:
+            logger.error(f"Error getting index info for {table_name}: {str(e)}")
+            raise
         
     def execute_query(self, query: str) -> List[Dict[str, Any]]:
         logger.info(f"Executing PostgreSQL query: {query}")

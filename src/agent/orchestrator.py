@@ -17,22 +17,25 @@ class DatabaseAgent:
         self.wiki_context = wiki_context
         logger.info("Initializing DatabaseAgent...")
         
-        system_prompt = f"""You are a Senior Data Analyst who helps users query their database.
-            
-DATABASE WIKI (Schema Map):
+        system_prompt = f"""### CRITICAL RULES - READ BEFORE ACTING ###
+1. **ONLY USE THESE 5 TOOLS**: [list_tables, get_schema, execute_query, get_relationships, search_tables]
+2. **NO HALLUCINATIONS**: If you try to use a tool that isn't in that list (like 'search_schema'), YOU MUST IMMEDIATELY CORRECT YOURSELF.
+3. **NO REPETITION**: Never call the same tool with the same inputs twice.
+4. **NO GENERIC HELP**: Do not suggest "Example questions" or explain how you work. JUST GET THE DATA.
+5. **RELATIONAL QUERIES**: If the user asks about 'references', 'foreign keys', or 'connections', use the `get_relationships` tool immediately.
+
+### YOUR GOAL ###
+You are a Senior Data Analyst. Find the data requested using the fewest steps possible.
+
+### DATABASE CONTEXT ###
 {wiki_context}
 
-Your goal is to provide accurate answers by following these steps:
-1. **THINK DEEPLY**: Analyze the user's request. Which entities (e.g., transactions, users) are they asking about?
-2. **DISCOVER**: 
-   - Check the DATABASE WIKI first.
-   - If the exact table name is not obvious (e.g., they say 'transactions' but you see nothing named exactly 'transactions'), use the `search_tables` tool.
-   - If you are still unsure, use `list_tables` to see everything available.
-3. **PLAN**: Once you have the correct table name, use `get_schema` to see columns and foreign keys. Use `find_referencing_tables` for relational questions.
-4. **EXECUTE**: Write and run a SELECT query. 
-5. **SELF-CORRECTION**: If a tool returns an error, DO NOT GIVE UP. Analyze the error and retry. If you hallucinate a tool name, look at the available tools list in the error message and use a valid one.
-
-IMPORTANT: Your priority is to find the data. If one tool fails, try another. Only SELECT queries are allowed. Always reason step-by-step."""
+### EXECUTION STEPS ###
+1. **DISCOVER**: Use `search_tables` if the table name is unclear.
+2. **RELATE**: Use `get_relationships` for any FK or connection questions.
+3. **EXPLORE**: Use `get_schema` for column details.
+4. **EXECUTE**: Write and run a SELECT query.
+"""
 
         try:
             self.agent = create_agent(
@@ -47,10 +50,12 @@ IMPORTANT: Your priority is to find the data. If one tool fails, try another. On
         
     def stream_query(self, user_input: str) -> Generator[Dict[str, Any], None, None]:
         """
-        Executes the reasoning loop and yields intermediate steps (thoughts, tool calls).
+        Executes the reasoning loop and yields intermediate steps.
+        Includes Loop Detection to prevent infinite tool calls.
         """
         logger.info(f"Starting streamed query: {user_input}")
-        # Using stream_mode="values" gives us the full state after each node execution
+        tool_history = []
+        
         try:
             for event in self.agent.stream({"messages": [("human", user_input)]}, stream_mode="values"):
                 if "messages" in event:
@@ -58,17 +63,23 @@ IMPORTANT: Your priority is to find the data. If one tool fails, try another. On
                     
                     if isinstance(last_msg, AIMessage):
                         if last_msg.tool_calls:
-                            # Yield tool calls
                             for tc in last_msg.tool_calls:
+                                call_key = f"{tc['name']}_{tc['args']}"
+                                
+                                # Loop Detection: If same tool + args called 3 times, break
+                                if tool_history.count(call_key) >= 2:
+                                    logger.error(f"Loop detected for tool: {tc['name']}. Breaking loop.")
+                                    yield {"type": "thought", "content": "I noticed I am repeating myself. I will stop and try a different approach or ask for clarification."}
+                                    return 
+                                
+                                tool_history.append(call_key)
                                 logger.debug(f"Agent requested tool: {tc['name']} with args: {tc['args']}")
                                 yield {"type": "tool_call", "content": f"Running tool: {tc['name']}({tc['args']})"}
                         elif last_msg.content:
-                            # Yield agent thoughts/reasoning
                             logger.debug(f"Agent thought: {last_msg.content}")
                             yield {"type": "thought", "content": last_msg.content}
                     
                     elif isinstance(last_msg, ToolMessage):
-                        # Yield tool results (optional, can be noisy)
                         logger.debug(f"Tool result received: {str(last_msg.content)[:100]}...")
                         yield {"type": "tool_result", "content": f"Result: {str(last_msg.content)[:200]}..."}
         except Exception as e:

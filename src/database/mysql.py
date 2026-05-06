@@ -57,6 +57,26 @@ class MySQLDatabase(BaseDatabase):
         except Exception as e:
             logger.error(f"Error getting schema for table {table_name}: {str(e)}")
             raise
+
+    def get_index_info(self, table_name: str) -> List[Dict[str, Any]]:
+        logger.debug(f"Fetching index info for table: {table_name}")
+        query = text("""
+            SELECT 
+                INDEX_NAME AS name,
+                NON_UNIQUE = 0 AS `unique`,
+                GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS columns,
+                'N/A (MySQL index size is table-level)' AS size
+            FROM information_schema.STATISTICS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name
+            GROUP BY INDEX_NAME, NON_UNIQUE
+        """)
+        try:
+            with self.engine.connect() as connection:
+                result = connection.execute(query, {"table_name": table_name})
+                return [dict(row._mapping) for row in result]
+        except Exception as e:
+            logger.error(f"Error getting index info for {table_name}: {str(e)}")
+            raise
         
     def execute_query(self, query: str) -> List[Dict[str, Any]]:
         logger.info(f"Executing MySQL query: {query}")

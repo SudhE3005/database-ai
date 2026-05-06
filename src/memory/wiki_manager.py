@@ -1,4 +1,6 @@
 import os
+import re
+import json
 from src.database.base import BaseDatabase
 from src.utils.logger import logger
 
@@ -14,30 +16,17 @@ class WikiManager:
         logger.info(f"WikiManager initialized with path: {self.wiki_path}")
 
     def generate_wiki(self) -> str:
-        """Extracts schema info and generates a Markdown representation."""
+        """Extracts schema info and generates a Markdown representation and Cytoscape JSON."""
         logger.info("Starting Wiki generation...")
         try:
             raw_tables = self.db.list_tables()
             tables = sorted(raw_tables)
             logger.info(f"Found {len(tables)} tables to document.")
+            
             wiki_content = ["# Database Wiki\n", "This document serves as the source of truth for the database schema.\n"]
             
-            mermaid_definitions = []
-            mermaid_relationships = []
-            
-            # Helper to make strings Mermaid-safe (alphanumeric + underscore only)
-            import re
-            def make_safe(text):
-                # Replace everything not alphanumeric or underscore with underscore
-                safe = re.sub(r'[^a-zA-Z0-9_]', '_', text)
-                # Mermaid identifiers cannot start with a digit
-                if safe and safe[0].isdigit():
-                    safe = "t_" + safe
-                return safe
-
-            # Keep track of safe names to map them back if needed
-            safe_to_raw = {make_safe(t): t for t in tables}
-            indexed_safe_tables = set(safe_to_raw.keys())
+            # Data for Cytoscape
+            cy_elements = []
             
             for table in tables:
                 logger.debug(f"Documenting table: {table}")
@@ -49,53 +38,37 @@ class WikiManager:
                 wiki_content.append(formatted_schema)
                 wiki_content.append("") # Spacer
 
-                # Mermaid ER Part
-                safe_table = make_safe(table)
-                
-                # Table Definition
-                table_def = [f"    {safe_table} {{"]
-                for line in schema.split("\n"):
-                    # Match column lines like: - col_name (TYPE) NULL
-                    if line.strip().startswith("-") and "(" in line and "FOREIGN KEY" not in line:
-                        try:
-                            # Cleanly extract name and type
-                            parts = line.strip().lstrip("- ").split(" ")
-                            col_name = make_safe(parts[0])
-                            # Extract type from between parentheses
-                            type_match = re.search(r'\((.*?)\)', line)
-                            col_type = make_safe(type_match.group(1)) if type_match else "unknown"
-                            table_def.append(f"        {col_type} {col_name}")
-                        except:
-                            continue
-                table_def.append("    }")
-                mermaid_definitions.append("\n".join(table_def))
+                # Cytoscape Node
+                cy_elements.append({
+                    "data": {"id": table, "label": table, "type": "table"}
+                })
                 
                 # Relationship Extraction
                 for line in schema.split("\n"):
                     if "FOREIGN KEY" in line and "REFERENCES" in line:
                         try:
-                            # Extract the table being referred to
+                            # Extract target table
                             parts = line.split("REFERENCES")
                             target_raw = parts[1].split("(")[0].strip()
-                            target_safe = make_safe(target_raw)
                             
-                            # Only add relationship if the target table exists in our current index
-                            # Mermaid 10+ crashes if a relationship points to a non-existent definition
-                            if target_safe in indexed_safe_tables:
-                                mermaid_relationships.append(f"    {safe_table} ||--o{{ {target_safe} : fk")
+                            # Only add relationship if the target table exists
+                            if target_raw in raw_tables:
+                                cy_elements.append({
+                                    "data": {
+                                        "id": f"{table}_{target_raw}",
+                                        "source": table,
+                                        "target": target_raw,
+                                        "label": "fk"
+                                    }
+                                })
                         except:
                             continue
                 
             full_wiki = "\n".join(wiki_content)
-            
-            # Build the Mermaid string
-            mermaid_content = ["erDiagram"]
-            mermaid_content.extend(mermaid_definitions)
-            mermaid_content.extend(sorted(list(set(mermaid_relationships))))
-            mermaid_str = "\n".join(mermaid_content)
+            cy_json = json.dumps(cy_elements)
             
             # Combine for storage
-            combined_wiki = f"{full_wiki}\n\n### ER Diagram\n```mermaid\n{mermaid_str}\n```"
+            combined_wiki = f"{full_wiki}\n\n### CYTOSCAPE_DATA\n```json\n{cy_json}\n```"
             
             # Persist to file
             os.makedirs(os.path.dirname(self.wiki_path), exist_ok=True)

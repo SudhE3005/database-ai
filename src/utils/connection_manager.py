@@ -2,11 +2,13 @@ import json
 import os
 from src.utils.logger import logger
 
-CONNECTIONS_FILE = "connections.json"
+# Ensure the connections file is always in the project root
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CONNECTIONS_FILE = os.path.join(BASE_DIR, "connections.json")
 
 def save_connection(name, db_type, host, port, user, password, dbname_or_path):
     """Saves connection details to a local JSON file."""
-    logger.info(f"Attempting to save connection: {name} (Type: {db_type})")
+    logger.info(f"MANAGER: Attempting to save connection: {name} (Type: {db_type}) to {CONNECTIONS_FILE}")
     connections = load_connections()
     
     connections[name] = {

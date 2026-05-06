@@ -15,6 +15,11 @@ class BaseDatabase(ABC):
         pass
         
     @abstractmethod
+    def get_index_info(self, table_name: str) -> List[Dict[str, Any]]:
+        """Return information about indexes for a table, including size if supported."""
+        pass
+
+    @abstractmethod
     def execute_query(self, query: str) -> List[Dict[str, Any]]:
         """Execute a SQL query and return results as a list of dictionaries."""
         pass
