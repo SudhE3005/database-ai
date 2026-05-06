@@ -1,0 +1,9 @@
+langchain
+openai
+sqlalchemy
+python-dotenv
+pandas
+langchain-ollama
+streamlit
+psycopg2-binary
+pymysql
