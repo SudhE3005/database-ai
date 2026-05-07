@@ -12,107 +12,131 @@ from src.database.mysql import MySQLDatabase
 from src.database.sqlite import SQLiteDatabase
 from src.tools.db_tools import create_db_tools
 from src.agent.orchestrator import DatabaseAgent
+from src.agent.graph_orchestrator import GraphDatabaseAgent
 from src.memory.wiki_manager import WikiManager
 from src.utils.logger import logger
 from src.utils.connection_manager import save_connection, load_connections, delete_connection
 import streamlit.components.v1 as components
 
-def render_cytoscape(elements_json):
-    """Renders interactive Cytoscape.js diagram in Streamlit with zoom and highlighting."""
-    html_code = f"""
-    <div id="cy" style="width: 100%; height: 600px; background-color: #0e1117; border: 1px solid #31333f; border-radius: 8px;"></div>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.26.0/cytoscape.min.js"></script>
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {{
-            const cy = cytoscape({{
-                container: document.getElementById('cy'),
-                elements: {elements_json},
-                style: [
-                    {{
-                        selector: 'node',
-                        style: {{
-                            'label': 'data(label)',
-                            'color': '#ffffff',
-                            'background-color': '#00d4ff',
-                            'text-valign': 'center',
-                            'text-halign': 'center',
-                            'font-size': '12px',
-                            'width': 'wrap-padd',
-                            'padding': '15px',
-                            'height': 'wrap-padd',
-                            'shape': 'round-rectangle',
-                            'border-width': 2,
-                            'border-color': '#ffffff',
-                            'text-wrap': 'wrap',
-                            'text-max-width': '180px'
+def generate_cytoscape_html(elements_json, title="Database ER Diagram"):
+    """Generates a complete, standalone HTML string for the Cytoscape diagram."""
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>{{title}}</title>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.26.0/cytoscape.min.js"></script>
+        <style>
+            body {{ font-family: sans-serif; background-color: #0e1117; color: #ffffff; margin: 0; padding: 20px; }}
+            #cy {{ width: 100%; height: 800px; background-color: #0e1117; border: 1px solid #31333f; border-radius: 8px; }}
+            .header {{ margin-bottom: 20px; }}
+            .instructions {{ font-size: 0.9em; color: #888; margin-bottom: 10px; }}
+        </style>
+    </head>
+    <body>
+        <div class="header">
+            <h1>{{title}}</h1>
+            <div class="instructions">💡 Click a table to highlight its connections. Scroll to Zoom, Drag to Pan.</div>
+        </div>
+        <div id="cy" style="width: 100%; height: 600px; background-color: #0e1117; border: 1px solid #31333f; border-radius: 8px;"></div>
+        <script>
+            document.addEventListener('DOMContentLoaded', function() {{
+                const cy = cytoscape({{
+                    container: document.getElementById('cy'),
+                    elements: {elements_json},
+                    style: [
+                        {{
+                            selector: 'node',
+                            style: {{
+                                'label': 'data(label)',
+                                'color': '#ffffff',
+                                'background-color': '#00d4ff',
+                                'text-valign': 'center',
+                                'text-halign': 'center',
+                                'font-size': '12px',
+                                'width': 'wrap-padd',
+                                'padding': '20px',
+                                'height': 'wrap-padd',
+                                'shape': 'round-rectangle',
+                                'border-width': 2,
+                                'border-color': '#ffffff',
+                                'text-wrap': 'wrap',
+                                'text-max-width': '500px'
+                            }}
+                        }},
+                        {{
+                            selector: 'edge',
+                            style: {{
+                                'width': 2,
+                                'line-color': '#4a4e69',
+                                'target-arrow-color': '#4a4e69',
+                                'target-arrow-shape': 'triangle',
+                                'curve-style': 'bezier',
+                                'label': 'data(label)',
+                                'font-size': '10px',
+                                'color': '#888',
+                                'text-rotation': 'autorotate'
+                            }}
+                        }},
+                        {{
+                            selector: '.highlighted',
+                            style: {{
+                                'background-color': '#ff007c',
+                                'line-color': '#ff007c',
+                                'target-arrow-color': '#ff007c',
+                                'border-color': '#ffffff',
+                                'color': '#ffffff',
+                                'font-weight': 'bold',
+                                'opacity': 1,
+                                'z-index': 999
+                            }}
+                        }},
+                        {{
+                            selector: '.faded',
+                            style: {{
+                                'opacity': 0.15,
+                                'text-opacity': 0.05
+                            }}
                         }}
-                    }},
-                    {{
-                        selector: 'edge',
-                        style: {{
-                            'width': 2,
-                            'line-color': '#4a4e69',
-                            'target-arrow-color': '#4a4e69',
-                            'target-arrow-shape': 'triangle',
-                            'curve-style': 'bezier',
-                            'label': 'data(label)',
-                            'font-size': '10px',
-                            'color': '#888',
-                            'text-rotation': 'autorotate'
-                        }}
-                    }},
-                    {{
-                        selector: '.highlighted',
-                        style: {{
-                            'background-color': '#ff007c',
-                            'line-color': '#ff007c',
-                            'target-arrow-color': '#ff007c',
-                            'border-color': '#ffffff',
-                            'color': '#ffffff',
-                            'font-weight': 'bold',
-                            'opacity': 1,
-                            'z-index': 999
-                        }}
-                    }},
-                    {{
-                        selector: '.faded',
-                        style: {{
-                            'opacity': 0.15,
-                            'text-opacity': 0.05
-                        }}
+                    ],
+                    layout: {{
+                        name: 'cose',
+                        animate: false,
+                        nodeRepulsion: 1000000,
+                        idealEdgeLength: 200,
+                        nodeOverlap: 50,
+                        refresh: 20,
+                        fit: true,
+                        padding: 40,
+                        nodeDimensionsIncludeLabels: true
                     }}
-                ],
-                layout: {{
-                    name: 'cose',
-                    animate: true,
-                    nodeRepulsion: 1000000,
-                    idealEdgeLength: 200,
-                    nodeOverlap: 50,
-                    refresh: 20,
-                    fit: true,
-                    padding: 40,
-                    nodeDimensionsIncludeLabels: true
-                }}
-            }});
+                }});
 
-            // Interactivity: Click to highlight neighbors
-            cy.on('tap', 'node', function(e) {{
-                const node = e.target;
-                const neighborhood = node.neighborhood().add(node);
+                // Interactivity: Click to highlight neighbors
+                cy.on('tap', 'node', function(e) {{
+                    const node = e.target;
+                    const neighborhood = node.neighborhood().add(node);
 
-                cy.elements().addClass('faded').removeClass('highlighted');
-                neighborhood.removeClass('faded').addClass('highlighted');
-            }});
+                    cy.elements().addClass('faded').removeClass('highlighted');
+                    neighborhood.removeClass('faded').addClass('highlighted');
+                }});
 
-            cy.on('tap', function(e) {{
-                if (e.target === cy) {{
-                    cy.elements().removeClass('faded').removeClass('highlighted');
-                }}
+                cy.on('tap', function(e) {{
+                    if (e.target === cy) {{
+                        cy.elements().removeClass('faded').removeClass('highlighted');
+                    }}
+                }});
             }});
-        }});
-    </script>
+        </script>
+    </body>
+    </html>
     """
+
+def render_cytoscape(elements_json):
+    """Renders interactive Cytoscape.js diagram in Streamlit."""
+    html_code = generate_cytoscape_html(elements_json)
     components.html(html_code, height=650, scrolling=False)
+
 
 def render_mermaid(mermaid_code):
     # This is now a fallback if needed, but we'll use Cytoscape
@@ -238,8 +262,8 @@ if connect_btn:
             llm = ChatOllama(model=model_name, temperature=0)
             
             st.write("Finalizing Agent reasoning engine...")
-            logger.info("Initializing DatabaseAgent...")
-            st.session_state.agent = DatabaseAgent(llm, tools, wiki_context=wiki_context)
+            logger.info("Initializing GraphDatabaseAgent...")
+            st.session_state.agent = GraphDatabaseAgent(llm, tools, wiki_context=wiki_context)
             st.session_state.wiki = wiki_context
             st.session_state.messages = []
             st.session_state.show_map = True # Show map automatically on first connect
@@ -285,7 +309,21 @@ if "wiki" in st.session_state:
                 if "### CYTOSCAPE_DATA" in wiki_text:
                     try:
                         cy_json = wiki_text.split("```json")[1].split("```")[0].strip()
-                        st.info("💡 Click a table to highlight its connections. Scroll to Zoom, Drag to Pan.")
+                        
+                        col_a, col_b = st.columns([0.7, 0.3])
+                        with col_a:
+                            st.info("💡 Click a table to highlight its connections. Scroll to Zoom, Drag to Pan.")
+                        with col_b:
+                            # Feature: Download Interactive HTML
+                            full_html = generate_cytoscape_html(cy_json)
+                            st.download_button(
+                                label="💾 Download Interactive HTML",
+                                data=full_html,
+                                file_name="database_er_diagram.html",
+                                mime="text/html",
+                                use_container_width=True
+                            )
+                        
                         render_cytoscape(cy_json)
                     except Exception as e:
                         st.error(f"Error rendering diagram: {str(e)}")
@@ -307,9 +345,8 @@ if "wiki" in st.session_state:
                         for t in table_names:
                             with st.expander(f"Table: {t}"):
                                 # Call the get_index_metrics tool directly for the UI
-                                # The tool is at index 4 in the list [list_tables, get_schema, execute_query, get_relationships, get_index_metrics, search_tables]
                                 metrics = st.session_state.agent.tools[4].func(t)
-                                st.code(metrics, language="markdown")
+                                st.markdown(metrics)
                 except Exception as e:
                     st.error(f"Could not load index metrics: {str(e)}")
         st.divider()

@@ -98,13 +98,23 @@ def create_db_tools(db: BaseDatabase):
             if not indexes:
                 return f"No indexes found for table '{table_name}'."
             
-            summary = [f"Index Metrics for '{table_name}':"]
+            # Create a clean Markdown table
+            headers = ["Index Name", "Unique", "Columns", "Type", "Cardinality/Size"]
+            rows = []
             for idx in indexes:
-                unique_str = " (Unique)" if idx.get('unique') else ""
-                size_str = f" [Size: {idx['size']}]" if idx.get('size') else ""
-                summary.append(f"- {idx['name']}{unique_str}: Columns: {idx['columns']}{size_str}")
+                rows.append([
+                    idx.get('name', 'N/A'),
+                    "✅" if idx.get('unique') else "❌",
+                    idx.get('columns', 'N/A'),
+                    idx.get('type', 'BTREE'),
+                    str(idx.get('cardinality') or idx.get('size') or 'N/A')
+                ])
             
-            return "\n".join(summary)
+            table_str = f"| {' | '.join(headers)} |\n| {' | '.join(['---'] * len(headers))} |\n"
+            for row in rows:
+                table_str += f"| {' | '.join(map(str, row))} |\n"
+                
+            return f"### Index Metrics for `{table_name}`\n\n{table_str}"
         except Exception as e:
             logger.error(f"Error in get_index_metrics tool for {table_name}: {str(e)}")
             return f"Error fetching index metrics: {str(e)}"

@@ -65,10 +65,11 @@ class MySQLDatabase(BaseDatabase):
                 INDEX_NAME AS name,
                 NON_UNIQUE = 0 AS `unique`,
                 GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS columns,
-                'N/A (MySQL index size is table-level)' AS size
+                INDEX_TYPE AS type,
+                MAX(CARDINALITY) AS cardinality
             FROM information_schema.STATISTICS
             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name
-            GROUP BY INDEX_NAME, NON_UNIQUE
+            GROUP BY INDEX_NAME, NON_UNIQUE, INDEX_TYPE
         """)
         try:
             with self.engine.connect() as connection:

@@ -11,7 +11,7 @@ from src.database.sqlite import SQLiteDatabase
 from src.database.mysql import MySQLDatabase
 from src.database.postgres import PostgresDatabase
 from src.tools.db_tools import create_db_tools
-from src.agent.orchestrator import DatabaseAgent
+from src.agent.graph_orchestrator import GraphDatabaseAgent
 from src.memory.wiki_manager import WikiManager
 from src.utils.logger import logger
 
@@ -70,8 +70,8 @@ def main():
     )
     
     # 5. Initialize Agent with Wiki context
-    logger.info("Initializing DatabaseAgent...")
-    agent = DatabaseAgent(llm, tools, wiki_context=wiki_context)
+    logger.info("Initializing GraphDatabaseAgent...")
+    agent = GraphDatabaseAgent(llm, tools, wiki_context=wiki_context)
     
     # 6. Interactive Loop
     print("\n--- Credit Database AI (Local) ---")

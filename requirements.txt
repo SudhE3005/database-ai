@@ -7,3 +7,4 @@ langchain-ollama
 streamlit
 psycopg2-binary
 pymysql
+langgraph
