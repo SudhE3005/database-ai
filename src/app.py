@@ -1,6 +1,14 @@
 import streamlit as st
 import os
+import sys
 import json
+import concurrent.futures
+from pathlib import Path
+import streamlit.components.v1 as components
+
+# Add the project root to sys.path
+sys.path.append(str(Path(__file__).parent.parent))
+
 from langchain_ollama import ChatOllama
 from src.database.sqlite import SQLiteDatabase
 from src.database.mysql import MySQLDatabase
@@ -11,12 +19,129 @@ from src.memory.wiki_manager import WikiManager
 from src.utils.logger import logger
 from src.utils.connection_manager import save_connection, list_connections, get_connection, delete_connection
 
+def generate_cytoscape_html(elements_json, title="Database ER Diagram"):
+    """Generates a complete, standalone HTML string for the Cytoscape diagram."""
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>{{title}}</title>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.26.0/cytoscape.min.js"></script>
+        <style>
+            body {{ font-family: sans-serif; background-color: #0e1117; color: #ffffff; margin: 0; padding: 10px; }}
+            #cy {{ width: 100%; height: 600px; background-color: #0e1117; border: 1px solid #31333f; border-radius: 8px; }}
+            .instructions {{ font-size: 0.85em; color: #888; margin-bottom: 10px; }}
+        </style>
+    </head>
+    <body>
+        <div class="instructions">💡 Click a table to highlight connections. Scroll to Zoom, Drag to Pan.</div>
+        <div id="cy"></div>
+        <script>
+            document.addEventListener('DOMContentLoaded', function() {{
+                const cy = cytoscape({{
+                    container: document.getElementById('cy'),
+                    elements: {elements_json},
+                    style: [
+                        {{
+                            selector: 'node',
+                            style: {{
+                                'label': 'data(label)',
+                                'color': '#ffffff',
+                                'background-color': '#00d4ff',
+                                'text-valign': 'center',
+                                'text-halign': 'center',
+                                'font-size': '12px',
+                                'width': 'wrap-padd',
+                                'padding': '15px',
+                                'height': 'wrap-padd',
+                                'shape': 'round-rectangle',
+                                'border-width': 2,
+                                'border-color': '#ffffff',
+                                'text-wrap': 'wrap',
+                                'text-max-width': '180px'
+                            }}
+                        }},
+                        {{
+                            selector: 'edge',
+                            style: {{
+                                'width': 2,
+                                'line-color': '#4a4e69',
+                                'target-arrow-color': '#4a4e69',
+                                'target-arrow-shape': 'triangle',
+                                'curve-style': 'bezier',
+                                'label': 'data(label)',
+                                'font-size': '10px',
+                                'color': '#888',
+                                'text-rotation': 'autorotate'
+                            }}
+                        }},
+                        {{
+                            selector: '.highlighted',
+                            style: {{
+                                'background-color': '#ff007c',
+                                'line-color': '#ff007c',
+                                'target-arrow-color': '#ff007c',
+                                'border-color': '#ffffff',
+                                'color': '#ffffff',
+                                'font-weight': 'bold',
+                                'opacity': 1,
+                                'z-index': 999
+                            }}
+                        }},
+                        {{
+                            selector: '.faded',
+                            style: {{
+                                'opacity': 0.15,
+                                'text-opacity': 0.05
+                            }}
+                        }}
+                    ],
+                    layout: {{
+                        name: 'cose',
+                        animate: false,
+                        nodeRepulsion: 1000000,
+                        idealEdgeLength: 200,
+                        nodeOverlap: 50,
+                        refresh: 20,
+                        fit: true,
+                        padding: 40,
+                        nodeDimensionsIncludeLabels: true
+                    }}
+                }});
+
+                // Interactivity: Click to highlight neighbors
+                cy.on('tap', 'node', function(e) {{
+                    const node = e.target;
+                    const neighborhood = node.neighborhood().add(node);
+
+                    cy.elements().addClass('faded').removeClass('highlighted');
+                    neighborhood.removeClass('faded').addClass('highlighted');
+                }});
+
+                cy.on('tap', function(e) {{
+                    if (e.target === cy) {{
+                        cy.elements().removeClass('faded').removeClass('highlighted');
+                    }}
+                }});
+            }});
+        </script>
+    </body>
+    </html>
+    """
+
+def render_cytoscape(elements_json):
+    """Renders interactive Cytoscape.js diagram in Streamlit."""
+    html_code = generate_cytoscape_html(elements_json)
+    components.html(html_code, height=650, scrolling=False)
+
 # --- Page Config ---
 st.set_page_config(page_title="Credit Database AI", layout="wide")
 
 # Initialize session state for messages and connection
 if "messages" not in st.session_state:
     st.session_state.messages = []
+if "init_results" not in st.session_state:
+    st.session_state.init_results = {}
 
 # --- Sidebar: Database Connection ---
 with st.sidebar:
@@ -106,19 +231,27 @@ with st.sidebar:
     st.divider()
     model_name = st.selectbox("Ollama Model", ["gemma4", "qwen2.5-coder"], index=0)
 
+def task_wrapper(name, func, *args, **kwargs):
+    """Wraps a task to capture success/failure and return a structured result."""
+    try:
+        result = func(*args, **kwargs)
+        return {"name": name, "status": "success", "data": result, "error": None}
+    except Exception as e:
+        logger.error(f"Task '{name}' failed: {str(e)}")
+        return {"name": name, "status": "failed", "data": None, "error": str(e)}
+
 # --- Logic: Initialize Agent ---
 if "show_map" not in st.session_state:
     st.session_state.show_map = False
 
 if st.session_state.get("do_connect"):
     try:
-        status = st.status("Initializing Database AI...")
+        status = st.status("Initializing Database AI (Parallel Mode)...")
         c = st.session_state.db_params
         
         with status:
             db_type_val = c['db_type']
             st.write(f"Connecting to {db_type_val} database...")
-            logger.info(f"Attempting to connect to {db_type_val} database...")
             
             if db_type_val == "PostgreSQL":
                 db = PostgresDatabase(c['host'], c['port'], c['user'], c['password'], c['dbname_or_path'])
@@ -127,33 +260,64 @@ if st.session_state.get("do_connect"):
             else:
                 db = SQLiteDatabase(c['dbname_or_path'])
             
-            st.write("Generating Database Wiki & ER Diagram...")
-            # Generate Wiki
-            logger.info("Generating Wiki for connected database...")
             wiki_manager = WikiManager(db, wiki_path="data/wiki/db_wiki.md")
-            wiki_context = wiki_manager.generate_wiki()
-
-            st.write("Setting up Agent tools...")
-            logger.info("Initializing DB tools...")
-            tools = create_db_tools(db)
+            tools_list = create_db_tools(db)
+            metrics_tool = next((t for t in tools_list if t.name == "get_index_metrics"), None)
             
+            def collect_all_metrics(db_inst, tool):
+                if not tool:
+                    return "Metrics tool not available for this database type."
+                tables = db_inst.list_tables()
+                all_metrics = {}
+                for t in tables:
+                    all_metrics[t] = tool.func(t)
+                return all_metrics
+
+            st.write("🚀 Starting parallel discovery tasks...")
+            
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+                # Define tasks
+                future_to_task = {
+                    executor.submit(task_wrapper, "Wiki", wiki_manager.generate_wiki_only): "Wiki",
+                    executor.submit(task_wrapper, "ER Diagram", wiki_manager.generate_er_data_only): "ER Diagram",
+                    executor.submit(task_wrapper, "Index Metrics", collect_all_metrics, db, metrics_tool): "Index Metrics"
+                }
+                
+                results = {}
+                for future in concurrent.futures.as_completed(future_to_task):
+                    res = future.result()
+                    results[res["name"]] = res
+                    status_icon = "✅" if res["status"] == "success" else "❌"
+                    st.write(f"{status_icon} {res['name']} discovery complete.")
+
+            # Process Results
+            wiki_res = results.get("Wiki")
+            er_res = results.get("ER Diagram")
+            metrics_res = results.get("Index Metrics")
+
+            st.session_state.init_results = results
+
+            if wiki_res and wiki_res["status"] == "success":
+                wiki_context = wiki_res["data"]
+            else:
+                wiki_context = "Wiki generation failed. Limited context available."
+                st.warning("⚠️ Wiki generation failed. Agent may have limited context.")
+
             st.write(f"Connecting to Ollama ({model_name})...")
-            logger.info(f"Connecting to Ollama model: {model_name}")
             llm = ChatOllama(model=model_name, temperature=0)
             
-            st.write("Finalizing Agent reasoning engine...")
-            logger.info("Initializing GraphDatabaseAgent...")
-            st.session_state.agent = GraphDatabaseAgent(llm, tools, wiki_context=wiki_context)
-            st.session_state.db = db # Store db for direct UI access (e.g. metrics)
+            st.session_state.agent = GraphDatabaseAgent(llm, tools_list, wiki_context=wiki_context)
+            st.session_state.db = db
             st.session_state.wiki = wiki_context
-            st.session_state.messages = []
-            st.session_state.show_map = True # Show map automatically on first connect
+            st.session_state.er_elements = er_res["data"] if er_res and er_res["status"] == "success" else None
+            st.session_state.metrics_data = metrics_res["data"] if metrics_res and metrics_res["status"] == "success" else None
             
-            # Store parameters for potential saving
+            st.session_state.messages = []
+            st.session_state.show_map = True
             st.session_state.last_connected_params = c
             
             status.update(label="System Ready!", state="complete", expanded=False)
-            del st.session_state.do_connect # Done with initialization
+            del st.session_state.do_connect
             
     except Exception as e:
         logger.error(f"Initialization Failed: {str(e)}")
@@ -171,90 +335,38 @@ if "wiki" in st.session_state:
         
         with tab1:
             st.subheader("Interactive ER Diagram")
-            # Load the cytoscape data from the wiki directory if it exists
-            graph_path = "data/wiki/graph_data.json"
-            if os.path.exists(graph_path):
-                try:
-                    from streamlit_cytoscapejs import st_cytoscapejs
-                    with open(graph_path, "r") as f:
-                        elements = json.load(f)
-                    
-                    st_cytoscapejs(elements, stylesheet=[
-                        {
-                            'selector': 'node',
-                            'style': {
-                                'label': 'data(label)',
-                                'background-color': '#007bff',
-                                'color': '#fff',
-                                'text-valign': 'center',
-                                'text-halign': 'center',
-                                'width': '80px',
-                                'height': '40px',
-                                'shape': 'round-rectangle'
-                            }
-                        },
-                        {
-                            'selector': 'edge',
-                            'style': {
-                                'width': 2,
-                                'line-color': '#ccc',
-                                'target-arrow-color': '#ccc',
-                                'target-arrow-shape': 'triangle',
-                                'curve-style': 'bezier',
-                                'label': 'data(label)',
-                                'font-size': '10px'
-                            }
-                        }
-                    ], height="500px")
-                except Exception as e:
-                    st.error(f"Error rendering diagram: {str(e)}")
+            er_res = st.session_state.init_results.get("ER Diagram")
+            if er_res and er_res["status"] == "success":
+                elements = st.session_state.er_elements
+                if elements:
+                    col1, col2 = st.columns([0.7, 0.3])
+                    with col1:
+                        st.info("💡 Click a table to highlight connections. Scroll to Zoom, Drag to Pan.")
+                    with col2:
+                        full_html = generate_cytoscape_html(json.dumps(elements), title=f"ER Diagram")
+                        st.download_button("💾 Download Interactive HTML", full_html, "er_diagram.html", "text/html")
+                    render_cytoscape(json.dumps(elements))
             else:
-                st.info("No interactive diagram data available. Please re-initialize the wiki.")
+                st.error(f"ER Diagram generation failed: {er_res.get('error') if er_res else 'Unknown error'}")
         
         with tab2:
-            st.markdown(st.session_state.wiki)
+            wiki_res = st.session_state.init_results.get("Wiki")
+            if wiki_res and wiki_res["status"] == "success":
+                st.markdown(st.session_state.wiki)
+            else:
+                st.error(f"Wiki generation failed: {wiki_res.get('error') if wiki_res else 'Unknown error'}")
 
         with tab3:
             st.subheader("Database Index Metrics")
-            try:
-                # Use the db instance directly if available for full table list
-                db_inst = st.session_state.get("db")
-                agent_inst = st.session_state.get("agent")
-                
-                if db_inst and agent_inst and hasattr(agent_inst, "tools_dict"):
-                    table_names = db_inst.list_tables()
-                    metrics_tool = agent_inst.tools_dict.get("get_index_metrics")
-                    
-                    if table_names and metrics_tool:
-                        st.info(f"Showing metrics for all {len(table_names)} tables.")
-                        for t in table_names:
-                            with st.expander(f"Table: {t}"):
-                                metrics = metrics_tool.func(t)
-                                st.markdown(metrics)
-                    else:
-                        st.info("No tables found or metrics tool missing.")
-                elif agent_inst and hasattr(agent_inst, "tools_dict"):
-                    # Fallback to tool-based discovery if db instance is missing
-                    tables_tool = agent_inst.tools_dict.get("list_tables")
-                    metrics_tool = agent_inst.tools_dict.get("get_index_metrics")
-                    
-                    if tables_tool and metrics_tool:
-                        tables_output = tables_tool.func()
-                        table_names = []
-                        if "Tables in database: " in tables_output:
-                            table_names = tables_output.split("Tables in database: ")[1].split(", ")
-                        elif "First 20: " in tables_output:
-                            part = tables_output.split("First 20: ")[1]
-                            table_names = part.split("...")[0].split(", ")
-                        
-                        for t in table_names:
-                            t = t.strip()
-                            if not t: continue
-                            with st.expander(f"Table: {t}"):
-                                metrics = metrics_tool.func(t)
-                                st.markdown(metrics)
-            except Exception as e:
-                st.error(f"Could not load index metrics: {str(e)}")
+            metrics_res = st.session_state.init_results.get("Index Metrics")
+            if metrics_res and metrics_res["status"] == "success":
+                metrics_data = st.session_state.metrics_data
+                if metrics_data:
+                    for t, m in metrics_data.items():
+                        with st.expander(f"Table: {t}"):
+                            st.markdown(m)
+            else:
+                st.error(f"Index metrics collection failed: {metrics_res.get('error') if metrics_res else 'Unknown error'}")
     st.divider()
 
 # --- Main UI: Chatbot ---

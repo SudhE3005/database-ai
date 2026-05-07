@@ -78,6 +78,8 @@ Identify all tables and columns needed to answer this question: "{state['questio
 DATABASE WIKI:
 {self.wiki_context}
 
+NOTE: The interactive ER diagram (Cytoscape graph) data is stored at 'data/wiki/graph_data.json'.
+
 Step 1: Use 'search_tables' if names are ambiguous.
 Step 2: Use 'get_schema' to see columns.
 Step 3: Use 'get_relationships' if joins are needed.

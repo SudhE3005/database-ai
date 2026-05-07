@@ -9,7 +9,10 @@ class SQLiteDatabase(BaseDatabase):
     def __init__(self, db_path: str):
         logger.info(f"Initializing SQLite connection to: {db_path}")
         try:
-            self.engine = create_engine(f"sqlite:///{db_path}")
+            self.engine = create_engine(
+                f"sqlite:///{db_path}",
+                connect_args={"check_same_thread": False}
+            )
             self.inspector = inspect(self.engine)
             logger.debug("SQLite engine and inspector initialized successfully.")
         except Exception as e:
