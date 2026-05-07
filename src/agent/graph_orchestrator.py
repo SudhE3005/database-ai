@@ -28,7 +28,7 @@ class GraphDatabaseAgent:
     
     def __init__(self, llm: BaseChatModel, tools: Sequence[BaseTool], wiki_context: str = ""):
         self.llm = llm
-        self.tools_list = tools
+        self.tools = tools
         self.tools_dict = {t.name: t for t in tools}
         self.wiki_context = wiki_context
         logger.info("Initializing GraphDatabaseAgent (Specialist Triad)...")

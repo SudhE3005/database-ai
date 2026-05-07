@@ -29,6 +29,14 @@ def save_connection(name, db_type, host, port, user, password, dbname_or_path):
         logger.error(f"Failed to write to {CONNECTIONS_FILE}: {str(e)}")
         return False
 
+def list_connections():
+    """Alias for load_connections to match UI expectations."""
+    return load_connections()
+
+def get_connection(name):
+    """Retrieves a single connection by name."""
+    return load_connections().get(name)
+
 def load_connections():
     """Loads all saved connections."""
     logger.debug(f"Loading connections from {CONNECTIONS_FILE}")
