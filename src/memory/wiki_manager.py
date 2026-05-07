@@ -15,11 +15,11 @@ class WikiManager:
         self.wiki_path = wiki_path
         logger.info(f"WikiManager initialized with path: {self.wiki_path}")
 
-    def generate_wiki_only(self) -> str:
+    def generate_wiki_only(self, table_list: list = None) -> str:
         """Extracts schema info and generates only the Markdown representation."""
         logger.info("Starting Wiki (Markdown) generation...")
         try:
-            raw_tables = self.db.list_tables()
+            raw_tables = table_list if table_list is not None else self.db.list_tables()
             tables = sorted(raw_tables)
             wiki_content = ["# Database Wiki\n", "This document serves as the source of truth for the database schema.\n"]
             
@@ -42,38 +42,36 @@ class WikiManager:
             logger.error(f"Error during Wiki Markdown generation: {str(e)}")
             raise
 
-    def generate_er_data_only(self) -> list:
+    def generate_er_data_only(self, table_list: list = None) -> list:
         """Extracts schema info and generates only the Cytoscape JSON structure."""
         logger.info("Starting ER Diagram data generation...")
         try:
-            raw_tables = self.db.list_tables()
+            raw_tables = table_list if table_list is not None else self.db.list_tables()
             cy_elements = []
             
             for table in raw_tables:
-                schema = self.db.get_table_schema(table)
-                
                 # Cytoscape Node
                 cy_elements.append({
                     "data": {"id": table, "label": table, "type": "table"}
                 })
                 
-                # Relationship Extraction
-                for line in schema.split("\n"):
-                    if "FOREIGN KEY" in line and "REFERENCES" in line:
-                        try:
-                            parts = line.split("REFERENCES")
-                            target_raw = parts[1].split("(")[0].strip()
-                            if target_raw in raw_tables:
-                                cy_elements.append({
-                                    "data": {
-                                        "id": f"{table}_{target_raw}",
-                                        "source": table,
-                                        "target": target_raw,
-                                        "label": "fk"
-                                    }
-                                })
-                        except:
-                            continue
+                # Relationship Extraction (Lightweight)
+                try:
+                    fks = self.db.get_foreign_keys(table)
+                    for fk in fks:
+                        target_table = fk.get("referred_table")
+                        if target_table in raw_tables:
+                            cy_elements.append({
+                                "data": {
+                                    "id": f"{table}_{target_table}",
+                                    "source": table,
+                                    "target": target_table,
+                                    "label": "fk"
+                                }
+                            })
+                except Exception as e:
+                    logger.warning(f"Could not extract foreign keys for {table}: {str(e)}")
+                    continue
             
             # Persist to file
             graph_path = os.path.join(os.path.dirname(self.wiki_path), "graph_data.json")
@@ -88,8 +86,9 @@ class WikiManager:
 
     def generate_wiki(self) -> str:
         """Compatibility method: Generates both and returns wiki string."""
-        self.generate_er_data_only()
-        return self.generate_wiki_only()
+        tables = self.db.list_tables()
+        self.generate_er_data_only(table_list=tables)
+        return self.generate_wiki_only(table_list=tables)
 
     def load_wiki(self) -> str:
         """Loads the wiki from disk if it exists, otherwise generates it."""

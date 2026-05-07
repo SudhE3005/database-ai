@@ -13,6 +13,11 @@ class BaseDatabase(ABC):
     def get_table_schema(self, table_name: str) -> str:
         """Return a text representation of the table schema."""
         pass
+
+    @abstractmethod
+    def get_foreign_keys(self, table_name: str) -> List[Dict[str, Any]]:
+        """Return a list of foreign key relationships for a given table."""
+        pass
         
     @abstractmethod
     def get_index_info(self, table_name: str) -> List[Dict[str, Any]]:

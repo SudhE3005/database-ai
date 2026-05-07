@@ -51,6 +51,14 @@ class SQLiteDatabase(BaseDatabase):
             logger.error(f"Error getting schema for table {table_name}: {str(e)}")
             raise
 
+    def get_foreign_keys(self, table_name: str) -> List[Dict[str, Any]]:
+        logger.debug(f"Fetching foreign keys for table: {table_name}")
+        try:
+            return self.inspector.get_foreign_keys(table_name)
+        except Exception as e:
+            logger.error(f"Error getting foreign keys for {table_name}: {str(e)}")
+            return []
+
     def get_index_info(self, table_name: str) -> List[Dict[str, Any]]:
         logger.debug(f"Fetching index info for table: {table_name}")
         try:

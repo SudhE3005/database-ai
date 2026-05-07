@@ -274,15 +274,17 @@ if st.session_state.get("do_connect"):
                 return all_metrics
 
             st.write("🚀 Starting parallel discovery tasks...")
-            
+
+            # Fetch table list once to share across threads
+            shared_tables = db.list_tables()
+
             with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
                 # Define tasks
                 future_to_task = {
-                    executor.submit(task_wrapper, "Wiki", wiki_manager.generate_wiki_only): "Wiki",
-                    executor.submit(task_wrapper, "ER Diagram", wiki_manager.generate_er_data_only): "ER Diagram",
+                    executor.submit(task_wrapper, "Wiki", wiki_manager.generate_wiki_only, shared_tables): "Wiki",
+                    executor.submit(task_wrapper, "ER Diagram", wiki_manager.generate_er_data_only, shared_tables): "ER Diagram",
                     executor.submit(task_wrapper, "Index Metrics", collect_all_metrics, db, metrics_tool): "Index Metrics"
-                }
-                
+                }                
                 results = {}
                 for future in concurrent.futures.as_completed(future_to_task):
                     res = future.result()
