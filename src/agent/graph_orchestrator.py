@@ -55,7 +55,7 @@ STRATEGY:
 
 Output a structured summary of the tables, columns, and index metrics needed for the Architect. STOP after gathering info."""
 
-        self.researcher_agent = create_react_agent(llm, research_tools, state_modifier=researcher_system_prompt)
+        self.researcher_agent = create_react_agent(llm, research_tools, prompt=researcher_system_prompt)
         
         # Build the Graph
         workflow = StateGraph(AgentState)

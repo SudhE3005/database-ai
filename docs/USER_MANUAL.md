@@ -6,15 +6,14 @@ This manual provides a comprehensive guide on how to connect your data, interact
 
 ## 🗄️ 1. Connecting Your Database
 
-The application supports **MySQL**, **PostgreSQL**, and **SQLite**. You can manage connections via the Sidebar.
+The application is specialized for **MySQL**. You can manage connections via the Sidebar.
 
 ### First-Time Connection
-1.  **Select DB Type:** Choose your database engine.
-2.  **Enter Credentials:** 
-    *   **Host/Port:** Default ports are provided (3306 for MySQL, 5432 for Postgres).
+1.  **Enter Credentials:** 
+    *   **Host/Port:** Default port is provided (3306 for MySQL).
     *   **User/Password:** Your database credentials.
     *   **Database Name:** The specific schema you want to query.
-3.  **Connect & Initialize:** Click the button to start the discovery process. 
+2.  **Connect & Initialize:** Click the button to start the discovery process. 
     *   *Note: This will scan your tables to build a "Wiki" and a visual "ER Diagram".*
 
 ### Managing Saved Connections

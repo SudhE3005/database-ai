@@ -10,9 +10,7 @@ import streamlit.components.v1 as components
 sys.path.append(str(Path(__file__).parent.parent))
 
 from langchain_ollama import ChatOllama
-from src.database.sqlite import SQLiteDatabase
 from src.database.mysql import MySQLDatabase
-from src.database.postgres import PostgresDatabase
 from src.tools.db_tools import create_db_tools
 from src.agent.graph_orchestrator import GraphDatabaseAgent
 from src.memory.wiki_manager import WikiManager
@@ -167,30 +165,23 @@ with st.sidebar:
                     st.rerun()
 
     st.divider()
-    st.subheader("New Connection")
-    db_type = st.selectbox("Database Type", ["SQLite", "MySQL", "PostgreSQL"])
+    st.subheader("New MySQL Connection")
     
-    if db_type == "SQLite":
-        db_path_input = st.text_input("Database Path", "test_credit.db")
-    else:
-        host_input = st.text_input("Host", "localhost")
-        port_input = st.text_input("Port", "3306" if db_type == "MySQL" else "5432")
-        user_input_val = st.text_input("User")
-        password_input = st.text_input("Password", type="password")
-        dbname_input = st.text_input("Database Name")
+    host_input = st.text_input("Host", "localhost")
+    port_input = st.text_input("Port", "3306")
+    user_input_val = st.text_input("User")
+    password_input = st.text_input("Password", type="password")
+    dbname_input = st.text_input("Database Name")
 
     if st.button("Connect & Initialize Agent"):
-        if db_type == "SQLite":
-            st.session_state.db_params = {"db_type": "SQLite", "dbname_or_path": db_path_input}
-        else:
-            st.session_state.db_params = {
-                "db_type": db_type,
-                "host": host_input,
-                "port": port_input,
-                "user": user_input_val,
-                "password": password_input,
-                "dbname_or_path": dbname_input
-            }
+        st.session_state.db_params = {
+            "db_type": "MySQL",
+            "host": host_input,
+            "port": port_input,
+            "user": user_input_val,
+            "password": password_input,
+            "dbname_or_path": dbname_input
+        }
         st.session_state.do_connect = True
 
     # Save connection box (only shows if we just connected successfully)
@@ -208,7 +199,7 @@ with st.sidebar:
                 # Note: keys here should match what save_connection expects
                 success = save_connection(
                     new_conn_name, 
-                    p['db_type'], 
+                    "MySQL", 
                     p.get('host', ''), 
                     p.get('port', ''), 
                     p.get('user', ''), 
@@ -250,15 +241,8 @@ if st.session_state.get("do_connect"):
         c = st.session_state.db_params
         
         with status:
-            db_type_val = c['db_type']
-            st.write(f"Connecting to {db_type_val} database...")
-            
-            if db_type_val == "PostgreSQL":
-                db = PostgresDatabase(c['host'], c['port'], c['user'], c['password'], c['dbname_or_path'])
-            elif db_type_val == "MySQL":
-                db = MySQLDatabase(c['host'], c['port'], c['user'], c['password'], c['dbname_or_path'])
-            else:
-                db = SQLiteDatabase(c['dbname_or_path'])
+            st.write("Connecting to MySQL database...")
+            db = MySQLDatabase(c['host'], c['port'], c['user'], c['password'], c['dbname_or_path'])
             
             wiki_manager = WikiManager(db, wiki_path="data/wiki/db_wiki.md")
             tools_list = create_db_tools(db)
@@ -308,7 +292,7 @@ if st.session_state.get("do_connect"):
             st.write(f"Connecting to Ollama ({model_name})...")
             llm = ChatOllama(model=model_name, temperature=0)
             
-            st.session_state.agent = GraphDatabaseAgent(llm, tools_list, db_type=db_type_val, wiki_context=wiki_context)
+            st.session_state.agent = GraphDatabaseAgent(llm, tools_list, db_type="MySQL", wiki_context=wiki_context)
             st.session_state.db = db
             st.session_state.wiki = wiki_context
             st.session_state.er_elements = er_res["data"] if er_res and er_res["status"] == "success" else None

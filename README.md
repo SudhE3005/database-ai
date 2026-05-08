@@ -8,7 +8,7 @@ An LLM-powered SQL agent that transforms natural language into actionable insigh
 - **Self-Correcting SQL:** The agent automatically detects SQL syntax errors, analyzes them, and retries the query to find the correct result.
 - **Visual ER Diagrams:** Automatically generates interactive Mermaid.js Entity-Relationship diagrams to visualize your database architecture.
 - **Safety Guardrails:** Built-in protection against destructive commands (`DROP`, `DELETE`, `TRUNCATE`, etc.) to ensure your data remains safe.
-- **Multi-Database Support:** Seamlessly connect to **MySQL**, **PostgreSQL**, and **SQLite**.
+- **Niche Focus:** Specialized exclusively for **MySQL** databases to provide the deepest analysis and optimization.
 - **Secure Connection Manager:** Save and manage multiple database connections locally with encrypted-style masking in logs.
 - **Dynamic Table Discovery:** Fuzzy search and relationship discovery tools help the agent navigate complex databases even when you don't know the exact table names.
 
@@ -16,7 +16,7 @@ An LLM-powered SQL agent that transforms natural language into actionable insigh
 
 - **Python:** 3.10+
 - **[Ollama](https://ollama.com/):** Installed and running locally.
-- **Database:** Access to a MySQL, PostgreSQL, or SQLite database.
+- **Database:** Access to a MySQL database.
 
 ## ⚙️ Setup
 
@@ -33,7 +33,7 @@ ollama pull gemma4  # Recommended for reasoning
 ```
 
 ### 3. (Optional) Initialize Sample Data
-To test with the included SQLite sample database:
+To test the application:
 ```bash
 python3 tests/test_db_setup.py
 ```

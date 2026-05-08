@@ -7,9 +7,7 @@ sys.path.append(str(Path(__file__).parent.parent))
 
 from dotenv import load_dotenv
 from langchain_ollama import ChatOllama
-from src.database.sqlite import SQLiteDatabase
 from src.database.mysql import MySQLDatabase
-from src.database.postgres import PostgresDatabase
 from src.tools.db_tools import create_db_tools
 from src.agent.graph_orchestrator import GraphDatabaseAgent
 from src.memory.wiki_manager import WikiManager
@@ -19,37 +17,15 @@ def main():
     logger.info("--- Starting Credit Database AI CLI ---")
     load_dotenv()
     
-    # 1. Initialize Database
-    db_type = os.getenv("DB_TYPE", "sqlite").lower()
-    logger.info(f"Configured DB_TYPE: {db_type}")
-    
-    if db_type == "sqlite":
-        db_path = os.getenv("DATABASE_PATH", "test_credit.db")
-        if not os.path.exists(db_path):
-            logger.error(f"SQLite database file '{db_path}' not found.")
-            print(f"Error: Database file '{db_path}' not found. Run 'python3 tests/test_db_setup.py' first.")
-            return
-        db = SQLiteDatabase(db_path)
-    elif db_type == "mysql":
-        db = MySQLDatabase(
-            os.getenv("DB_HOST", "localhost"),
-            os.getenv("DB_PORT", "3306"),
-            os.getenv("DB_USER"),
-            os.getenv("DB_PASSWORD"),
-            os.getenv("DB_NAME")
-        )
-    elif db_type == "postgres":
-        db = PostgresDatabase(
-            os.getenv("DB_HOST", "localhost"),
-            os.getenv("DB_PORT", "5432"),
-            os.getenv("DB_USER"),
-            os.getenv("DB_PASSWORD"),
-            os.getenv("DB_NAME")
-        )
-    else:
-        logger.error(f"Unsupported DB_TYPE: {db_type}")
-        print(f"Unsupported DB_TYPE: {db_type}")
-        return
+    # 1. Initialize Database (MySQL only)
+    logger.info("Initializing MySQL connection...")
+    db = MySQLDatabase(
+        os.getenv("DB_HOST", "localhost"),
+        os.getenv("DB_PORT", "3306"),
+        os.getenv("DB_USER"),
+        os.getenv("DB_PASSWORD"),
+        os.getenv("DB_NAME")
+    )
     
     # 2. Setup Memory (Wiki)
     logger.info("Initializing Wiki...")

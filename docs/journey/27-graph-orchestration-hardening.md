@@ -16,8 +16,8 @@ The `executor_node` was calling `tool.func(sql)` directly. This bypassed the Lan
 
 We applied three first-principles fixes to ensure the orchestration layer is both robust and idiomatic.
 
-### 2.1 Authorized Directives (`state_modifier`)
-We refactored the `GraphDatabaseAgent` initialization to use the `state_modifier` parameter in `create_react_agent`.
+### 2.1 Authorized Directives (`prompt`)
+We refactored the `GraphDatabaseAgent` initialization to use the `prompt` parameter in `create_react_agent`.
 - **Result:** The Librarian's "Researcher" persona and strategy are now part of the **System Prompt**. This ensures the agent's internal loop prioritizes discovery over SQL generation and respects the boundaries of its specialization.
 
 ### 2.2 Explicit Success Validation
