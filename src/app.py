@@ -270,7 +270,7 @@ if st.session_state.get("do_connect"):
                 tables = db_inst.list_tables()
                 all_metrics = {}
                 for t in tables:
-                    all_metrics[t] = tool.func(t)
+                    all_metrics[t] = tool.invoke({"table_name": t})
                 return all_metrics
 
             st.write("🚀 Starting parallel discovery tasks...")
@@ -308,7 +308,7 @@ if st.session_state.get("do_connect"):
             st.write(f"Connecting to Ollama ({model_name})...")
             llm = ChatOllama(model=model_name, temperature=0)
             
-            st.session_state.agent = GraphDatabaseAgent(llm, tools_list, wiki_context=wiki_context)
+            st.session_state.agent = GraphDatabaseAgent(llm, tools_list, db_type=db_type_val, wiki_context=wiki_context)
             st.session_state.db = db
             st.session_state.wiki = wiki_context
             st.session_state.er_elements = er_res["data"] if er_res and er_res["status"] == "success" else None
@@ -399,8 +399,13 @@ if "agent" in st.session_state:
                     elif chunk["type"] == "tool_call":
                         with thought_container:
                             st.code(chunk["content"])
-                    elif chunk["type"] == "tool_result":
-                        pass
+                    elif chunk["type"] == "answer":
+                        full_response = chunk["content"]
+                        response_placeholder.markdown(full_response)
+                
+                # Persistence: Add to history after streaming finishes
+                if full_response:
+                    st.session_state.messages.append({"role": "assistant", "content": full_response})
                 
             except Exception as e:
                 st.error(f"Error: {str(e)}")

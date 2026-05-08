@@ -13,6 +13,8 @@ class AgentState(TypedDict):
     Deterministic state passing between nodes.
     """
     question: str                 # User's original input
+    db_type: str                  # SQLite, MySQL, or PostgreSQL
+    query_category: str           # Data, Metadata, or Performance
     identified_tables: List[str]  # Written by Researcher
     schema_context: str           # Written by Researcher
     generated_sql: str            # Written by Architect
@@ -26,16 +28,34 @@ class GraphDatabaseAgent:
     Orchestrates the LLM reasoning loop using LangGraph Specialist Triad.
     """
     
-    def __init__(self, llm: BaseChatModel, tools: Sequence[BaseTool], wiki_context: str = ""):
+    def __init__(self, llm: BaseChatModel, tools: Sequence[BaseTool], db_type: str = "SQLite", wiki_context: str = ""):
         self.llm = llm
         self.tools = tools
+        self.db_type = db_type
         self.tools_dict = {t.name: t for t in tools}
         self.wiki_context = wiki_context
-        logger.info("Initializing GraphDatabaseAgent (Specialist Triad)...")
+        logger.info(f"Initializing GraphDatabaseAgent for {db_type}...")
         
         # Specialist 1: The Researcher (Agent with Tools)
-        research_tools = [self.tools_dict[n] for n in ["list_tables", "get_schema", "get_relationships", "search_tables"]]
-        self.researcher_agent = create_react_agent(llm, research_tools)
+        research_tools = [self.tools_dict[n] for n in ["list_tables", "get_schema", "get_relationships", "search_tables", "get_index_metrics"]]
+        
+        researcher_system_prompt = f"""You are the Researcher (Librarian). 
+Your goal is to gather ONLY the necessary schema information for the user's query.
+
+DATABASE TYPE: {self.db_type}
+DATABASE WIKI:
+{self.wiki_context}
+
+STRATEGY:
+1. If the query is about "indexes", "redundant", or "performance", prioritize 'get_index_metrics'.
+2. If table names are mentioned, use 'get_schema' directly.
+3. If table names are ambiguous, use 'search_tables'.
+4. DO NOT use 'list_tables' if the query is specific. Be efficient.
+5. DO NOT write SQL or execute data queries. ONLY gather metadata.
+
+Output a structured summary of the tables, columns, and index metrics needed for the Architect. STOP after gathering info."""
+
+        self.researcher_agent = create_react_agent(llm, research_tools, state_modifier=researcher_system_prompt)
         
         # Build the Graph
         workflow = StateGraph(AgentState)
@@ -69,24 +89,12 @@ class GraphDatabaseAgent:
     def researcher_node(self, state: AgentState) -> Dict[str, Any]:
         """
         The Librarian: Maps the problem space and identifies relevant schema.
+        Efficiency: Only research what is relevant to the query.
         """
         logger.info("Node: Researcher starting...")
         
-        prompt = f"""You are the Researcher (Librarian). 
-Identify all tables and columns needed to answer this question: "{state['question']}"
-
-DATABASE WIKI:
-{self.wiki_context}
-
-NOTE: The interactive ER diagram (Cytoscape graph) data is stored at 'data/wiki/graph_data.json'.
-
-Step 1: Use 'search_tables' if names are ambiguous.
-Step 2: Use 'get_schema' to see columns.
-Step 3: Use 'get_relationships' if joins are needed.
-
-Once you have the schema details, output a summary and STOP. DO NOT WRITE SQL."""
-
-        inputs = {"messages": [HumanMessage(content=prompt)]}
+        user_prompt = f"Identify the schema information needed to answer this query: '{state['question']}'"
+        inputs = {"messages": [HumanMessage(content=user_prompt)]}
         result = self.researcher_agent.invoke(inputs)
         
         # Extract the final answer from the researcher
@@ -103,18 +111,27 @@ Once you have the schema details, output a summary and STOP. DO NOT WRITE SQL.""
         
         error_part = f"\n\nPREVIOUS ERROR: {state.get('error_feedback')}\nPlease fix the SQL based on this error." if state.get('error_feedback') else ""
         
+        # Add dialect-specific context
+        dialect_hints = {
+            "PostgreSQL": "For redundant indexes, you might need to check 'pg_index', 'pg_class', and 'pg_attribute'.",
+            "MySQL": "For redundant indexes, check 'information_schema.statistics'. A redundant index is one where the column set is a prefix of another index.",
+            "SQLite": "For redundant indexes, use 'PRAGMA index_list(table_name)' and 'PRAGMA index_info(index_name)' for each table."
+        }
+        hint = dialect_hints.get(self.db_type, "")
+
         prompt = f"""You are the Architect (SQL Expert). 
-Write a valid SQL SELECT query to answer: "{state['question']}"
+Write a valid {self.db_type} SQL SELECT query to answer: "{state['question']}"
 
 Use the following SCHEMA CONTEXT provided by the Researcher:
 {state['schema_context']}
+
+DIALECT HINT: {hint}
 {error_part}
 
 Rules:
-1. Output ONLY the raw SQL query.
-2. Do not include markdown code blocks or explanations.
-3. Only use tables and columns identified in the schema context.
-4. Ensure JOIN keys are correct based on the schema."""
+1. Output ONLY the raw SQL query. No markdown.
+2. If you are asked to 'List tables with redundant indexes', write a query that identifies tables where one index is a subset of another.
+3. Ensure JOIN keys are correct based on the schema."""
 
         response = self.llm.invoke([HumanMessage(content=prompt)])
         sql = response.content.strip().replace("```sql", "").replace("```", "")
@@ -130,8 +147,8 @@ Rules:
         sql = state["generated_sql"]
         
         try:
-            # Call the execute_query tool directly
-            result = self.tools_dict["execute_query"].func(sql)
+            # Call the execute_query tool via invoke to respect the wrapper
+            result = self.tools_dict["execute_query"].invoke({"query": sql})
             
             if "Error" in str(result):
                 logger.warning(f"Executor encountered SQL Error: {result}")
@@ -157,8 +174,8 @@ Rules:
 
     def should_continue(self, state: AgentState) -> str:
         """Determines if we should retry or end."""
-        # If success (no error feedback) or too many attempts
-        if not state.get("error_feedback") or state.get("attempts", 0) >= 3:
+        # If success (no 'Error' in result) or too many attempts
+        if "Error" not in state.get("execution_result", "") or state.get("attempts", 0) >= 3:
             return "end"
         
         logger.info(f"Retrying Architect (Attempt {state.get('attempts', 0) + 1})")
@@ -166,19 +183,21 @@ Rules:
 
     def responder_node(self, state: AgentState) -> Dict[str, Any]:
         """
-        The Analyst: Summarizes the raw data into a natural language response.
+        The Analyst: Summarizes the raw data or explains terminal errors.
         """
         logger.info("Node: Responder starting...")
         
+        # Check if we ended due to terminal failure
         if state.get("error_feedback") and state.get("attempts", 0) >= 3:
-            return {"final_answer": f"I attempted to retrieve the data but encountered repeated errors: {state['error_feedback']}"}
+            return {"final_answer": f"I attempted to generate a SQL query 3 times but the database returned an error: `{state['error_feedback']}`. \n\n**Technical Details:** The query I tried was: `{state['generated_sql']}`. \n\n**Suggestion:** The requested operation might be too complex for my current SQL generation or the schema information gathered was insufficient. Try rephrasing your question or checking for specific table names."}
         
         prompt = f"""You are the Data Analyst. 
 The user asked: "{state['question']}"
 The database returned: {state['execution_result']}
 
 Summarize this data into a clear, concise natural language response. 
-If the data is a list of rows, you can present it as a Markdown table or a bulleted list."""
+If the data is a list of rows, you can present it as a Markdown table or a bulleted list.
+If the question was 'List tables with redundant indexes' and the results are empty, explain that no redundancy was found."""
 
         response = self.llm.invoke([HumanMessage(content=prompt)])
         return {"final_answer": response.content}
@@ -189,6 +208,7 @@ If the data is a list of rows, you can present it as a Markdown table or a bulle
         
         initial_state = {
             "question": user_input,
+            "db_type": self.db_type,
             "attempts": 0,
             "error_feedback": "",
             "schema_context": "",
@@ -203,16 +223,16 @@ If the data is a list of rows, you can present it as a Markdown table or a bulle
             data = event[node_name]
             
             if node_name == "researcher":
-                yield {"type": "thought", "content": f"🔍 **Researcher identified schema:**\n{data['schema_context']}"}
+                yield {"type": "thought", "content": f"🔍 **Researcher Context:**\n{data['schema_context']}"}
             elif node_name == "architect":
-                yield {"type": "tool_call", "content": f"🏗️ **Architect generated SQL:**\n`{data['generated_sql']}`"}
+                yield {"type": "tool_call", "content": f"🏗️ **Architect SQL ({self.db_type}):**\n`{data['generated_sql']}`"}
             elif node_name == "executor":
                 if data.get("error_feedback"):
                     yield {"type": "thought", "content": f"⚠️ **Execution failed:** {data['error_feedback']}. Retrying..."}
                 else:
-                    yield {"type": "thought", "content": "✅ **Query executed successfully. Processing results...**"}
+                    yield {"type": "thought", "content": "✅ **Query executed successfully.**"}
             elif node_name == "responder":
-                yield {"type": "thought", "content": data["final_answer"]}
+                yield {"type": "answer", "content": data["final_answer"]}
 
     def query(self, user_input: str) -> str:
         """Fallback synchronous method for CLI usage."""
@@ -220,6 +240,7 @@ If the data is a list of rows, you can present it as a Markdown table or a bulle
         
         initial_state = {
             "question": user_input,
+            "db_type": self.db_type,
             "attempts": 0,
             "error_feedback": "",
             "schema_context": "",
