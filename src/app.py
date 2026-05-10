@@ -12,7 +12,7 @@ sys.path.append(str(Path(__file__).parent.parent))
 from langchain_ollama import ChatOllama
 from src.database.mysql import MySQLDatabase
 from src.tools.db_tools import create_db_tools
-from src.agent.graph_orchestrator import GraphDatabaseAgent
+from src.agent.optimized_graph_orchestrator import OptimizedGraphAgent
 from src.memory.wiki_manager import WikiManager
 from src.utils.logger import logger
 from src.utils.connection_manager import save_connection, list_connections, get_connection, delete_connection
@@ -292,7 +292,7 @@ if st.session_state.get("do_connect"):
             st.write(f"Connecting to Ollama ({model_name})...")
             llm = ChatOllama(model=model_name, temperature=0)
             
-            st.session_state.agent = GraphDatabaseAgent(llm, tools_list, db_type="MySQL", wiki_context=wiki_context)
+            st.session_state.agent = OptimizedGraphAgent(llm, tools_list, db_type="MySQL", wiki_manager=wiki_manager)
             st.session_state.db = db
             st.session_state.wiki = wiki_context
             st.session_state.er_elements = er_res["data"] if er_res and er_res["status"] == "success" else None
